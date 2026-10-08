@@ -69,6 +69,23 @@ pevent_t * pstate_sub_preprocessor_main_handler(FILE *fd, int ch);
 /********** Utility functions **********/
 
 /* function to check if given word is reserved key word */
+static int is_delimiter(char ch)
+{
+	if(ispace(ch))
+	{
+		return 1;
+	}
+	for(int i =0; i<SIZE_OF_SYMBOLS;i++)
+	{
+		if(ch ==symbols[i])
+		{
+			return 1;
+		}
+	}
+	return 0;
+} 
+
+
 static int is_reserved_keyword(char *word)
 {
 	int idx = 0;
@@ -204,20 +221,23 @@ pevent_t * pstate_idle_handler(FILE *fd, int ch)
 	int pre_ch;
 	switch(ch)
 	{
-		case '\'' : // begining of ASCII char 
-			pre_ch = ch;
-			if((ch = fgetc(fd)) != EOF)
+		case '\'':
+		{
+			if (event_data_idx != 0)
 			{
-				pevent_data.data[event_data_idx++] = pre_ch;
-				pevent_data.data[event_data_idx++] = ch;
-				state = PSTATE_ASCII_CHAR;
-			}
-			else
-			{
-				set_parser_event(PSTATE_IDLE, PEVENT_EOF);
+				ungetc(ch, fd);
+
+				set_parser_event(PSTATE_IDLE, PEVENT_REGULAR_EXP);
+
 				return &pevent_data;
 			}
+
+			pevent_data.data[event_data_idx++] = ch;
+
+			state = PSTATE_ASCII_CHAR;
+
 			break;
+}
 
 		case '/' :
 			pre_ch = ch;
