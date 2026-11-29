@@ -276,26 +276,19 @@ pevent_t * pstate_idle_handler(FILE *fd, int ch)
 			}
 			break;
 		case '#' : //preprocessor directive
-			if(event_data_idx) // we have regular exp in buffer first process that
+			 if(event_data_idx)
 			{
-				ungetc(ch, fd); // unget char
+				ungetc(ch, fd);
 				set_parser_event(PSTATE_IDLE, PEVENT_REGULAR_EXP);
 				return &pevent_data;
 			}
-			else // preprocessor directive begin
+			else
 			{
-#ifdef DEBUG	
-				printf("Preprocessor directive Begin : #\n");
-#endif
 				state = PSTATE_PREPROCESSOR_DIRECTIVE;
-				while(ch != '\n' && ch != EOF)
-				{
-					pevent_data.data[event_data_idx++] = ch;
-					ch = fgetc(fd);
-				}
+				state_sub = PSTATE_SUB_PREPROCESSOR_MAIN;
 				pevent_data.data[event_data_idx++] = ch;
-			}	
-			break;
+			}
+    break;
 
 		case '\"' : // detect string
 			if(event_data_idx) // we have regular exp in buffer first process that
@@ -306,17 +299,10 @@ pevent_t * pstate_idle_handler(FILE *fd, int ch)
 			}
 			else // string begin
 			{
-#ifdef DEBUG	
-				printf("String Begin : \"\n");
-#endif
 				state = PSTATE_STRING;
-				while(ch != '\"' && ch != EOF)
-				{
-					pevent_data.data[event_data_idx++] = ch;
-					ch = fgetc(fd);
-				}
 				pevent_data.data[event_data_idx++] = ch;
 			}
+
 			break;
 
 		case '0' ... '9' : // detect numeric constant
@@ -328,16 +314,8 @@ pevent_t * pstate_idle_handler(FILE *fd, int ch)
 			}
 			else // numeric constant begin
 			{
-#ifdef DEBUG	
-				printf("Numeric constant Begin : %c\n", ch);
-#endif
 				state = PSTATE_NUMERIC_CONSTANT;
-				while(ch != EOF && (ch == '.' || (ch >= '0' && ch <= '9')))
-				{
-					pevent_data.data[event_data_idx++] = ch;
-					ch = fgetc(fd);
-				}
-				ungetc(ch, fd); // unget char
+				pevent_data.data[event_data_idx++] = ch;
 			}
 			break;
 
@@ -350,16 +328,8 @@ pevent_t * pstate_idle_handler(FILE *fd, int ch)
 			}
 			else // reserved key word begin
 			{
-#ifdef DEBUG	
-				printf("Reserved key word Begin : %c\n", ch);
-#endif
 				state = PSTATE_RESERVE_KEYWORD;
-				while(ch != EOF && !is_delimiter(ch))
-				{
-					pevent_data.data[event_data_idx++] = ch;
-					ch = fgetc(fd);
-				}
-				ungetc(ch, fd); // unget char
+				pevent_data.data[event_data_idx++] = ch;
 			}
 
 			break;
@@ -398,8 +368,59 @@ pevent_t * pstate_sub_preprocessor_main_handler(FILE *fd, int ch)
 	 * return event data at the end of event
 	 * else return NULL
 	 */
-	 
+	
+    switch(ch)
+    {
+        case '\n':
+            pevent_data.data[event_data_idx++] = ch;
+            state_sub = PSTATE_SUB_PREPROCESSOR_MAIN;
+            set_parser_event(PSTATE_IDLE,
+                             PEVENT_PREPROCESSOR_DIRECTIVE);
+            return &pevent_data;
+
+        case '<':
+        case '"':
+            if(event_data_idx != 0)
+            {
+                ungetc(ch, fd);
+                set_parser_event(PSTATE_PREPROCESSOR_DIRECTIVE,
+                                 PEVENT_PREPROCESSOR_DIRECTIVE);
+                return &pevent_data;
+            }
+
+            if(ch == '<')
+                pevent_data.property = STD_HEADER_FILE;
+            else
+            {
+                pevent_data.property = USER_HEADER_FILE;
+                pevent_data.data[event_data_idx++] = ch;
+            }
+
+            state = PSTATE_HEADER_FILE;
+            break;
+
+        case '\'':
+            if(event_data_idx != 0)
+            {
+                ungetc(ch, fd);
+                set_parser_event(PSTATE_PREPROCESSOR_DIRECTIVE,
+                                 PEVENT_PREPROCESSOR_DIRECTIVE);
+                return &pevent_data;
+            }
+
+            pevent_data.data[event_data_idx++] = ch;
+            state_sub = PSTATE_SUB_PREPROCESSOR_ASCII_CHAR;
+            break;
+
+        default:
+            pevent_data.data[event_data_idx++] = ch;
+            break;
+    }
+
+    return NULL;
 }
+
+
 
 pevent_t * pstate_header_file_handler(FILE *fd, int ch)
 {
@@ -407,6 +428,7 @@ pevent_t * pstate_header_file_handler(FILE *fd, int ch)
 	 * return event data at the end of event
 	 * else return NULL
 	 */
+	 
 }
 pevent_t * pstate_reserve_keyword_handler(FILE *fd, int ch)
 {
