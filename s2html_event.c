@@ -71,18 +71,10 @@ pevent_t * pstate_sub_preprocessor_main_handler(FILE *fd, int ch);
 /* function to check if given word is reserved key word */
 static int is_delimiter(char ch)
 {
-	if(ispace(ch))
-	{
-		return 1;
-	}
-	for(int i =0; i<SIZE_OF_SYMBOLS;i++)
-	{
-		if(ch ==symbols[i])
-		{
-			return 1;
-		}
-	}
-	return 0;
+	
+    return isspace((unsigned char)ch) ||
+           is_symbol(ch) ||
+           is_operator(ch);
 } 
 
 
