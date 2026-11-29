@@ -52,7 +52,7 @@ static char* res_kwords_non_data[] = {"goto", "return", "continue", "break",
 							  };
 
 static char operators[] = {'/', '+', '*', '-', '%', '=', '<', '>', '~', '&', ',', '!', '^', '|'};
-static char symbols[] = {'(', ')', '{', '[', ':'};
+static char symbols[] = {'(', ')', '{', '[', ':', '}', ']', ';', '?', '.'};
 
 /********** state handlers **********/
 pevent_t * pstate_idle_handler(FILE *fd, int ch);
@@ -275,20 +275,98 @@ pevent_t * pstate_idle_handler(FILE *fd, int ch)
 				pevent_data.data[event_data_idx++] = ch;
 			}
 			break;
-		case '#' :
-
+		case '#' : //preprocessor directive
+			if(event_data_idx) // we have regular exp in buffer first process that
+			{
+				ungetc(ch, fd); // unget char
+				set_parser_event(PSTATE_IDLE, PEVENT_REGULAR_EXP);
+				return &pevent_data;
+			}
+			else // preprocessor directive begin
+			{
+#ifdef DEBUG	
+				printf("Preprocessor directive Begin : #\n");
+#endif
+				state = PSTATE_PREPROCESSOR_DIRECTIVE;
+				while(ch != '\n' && ch != EOF)
+				{
+					pevent_data.data[event_data_idx++] = ch;
+					ch = fgetc(fd);
+				}
+				pevent_data.data[event_data_idx++] = ch;
+			}	
 			break;
-		case '\"' :
+
+		case '\"' : // detect string
+			if(event_data_idx) // we have regular exp in buffer first process that
+			{
+				ungetc(ch, fd); // unget char
+				set_parser_event(PSTATE_IDLE, PEVENT_REGULAR_EXP);
+				return &pevent_data;
+			}
+			else // string begin
+			{
+#ifdef DEBUG	
+				printf("String Begin : \"\n");
+#endif
+				state = PSTATE_STRING;
+				while(ch != '\"' && ch != EOF)
+				{
+					pevent_data.data[event_data_idx++] = ch;
+					ch = fgetc(fd);
+				}
+				pevent_data.data[event_data_idx++] = ch;
+			}
 			break;
 
 		case '0' ... '9' : // detect numeric constant
+			if(event_data_idx) // we have regular exp in buffer first process that
+			{
+				ungetc(ch, fd); // unget char
+				set_parser_event(PSTATE_IDLE, PEVENT_REGULAR_EXP);
+				return &pevent_data;
+			}
+			else // numeric constant begin
+			{
+#ifdef DEBUG	
+				printf("Numeric constant Begin : %c\n", ch);
+#endif
+				state = PSTATE_NUMERIC_CONSTANT;
+				while(ch != EOF && (ch == '.' || (ch >= '0' && ch <= '9')))
+				{
+					pevent_data.data[event_data_idx++] = ch;
+					ch = fgetc(fd);
+				}
+				ungetc(ch, fd); // unget char
+			}
 			break;
 
 		case 'a' ... 'z' : // could be reserved key word
+			if(event_data_idx) // we have regular exp in buffer first process that
+			{
+				ungetc(ch, fd); // unget char
+				set_parser_event(PSTATE_IDLE, PEVENT_REGULAR_EXP);
+				return &pevent_data;
+			}
+			else // reserved key word begin
+			{
+#ifdef DEBUG	
+				printf("Reserved key word Begin : %c\n", ch);
+#endif
+				state = PSTATE_RESERVE_KEYWORD;
+				while(ch != EOF && !is_delimiter(ch))
+				{
+					pevent_data.data[event_data_idx++] = ch;
+					ch = fgetc(fd);
+				}
+				ungetc(ch, fd); // unget char
+			}
 
 			break;
 		default : // Assuming common text starts by default.
+
 			pevent_data.data[event_data_idx++] = ch;
+
 			break;
 	}
 
@@ -320,6 +398,7 @@ pevent_t * pstate_sub_preprocessor_main_handler(FILE *fd, int ch)
 	 * return event data at the end of event
 	 * else return NULL
 	 */
+	 
 }
 
 pevent_t * pstate_header_file_handler(FILE *fd, int ch)
