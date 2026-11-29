@@ -1,1 +1,3 @@
-/* this is multi-line comment */
+char a = 'A';       // Normal idle context
+
+#define LETTER 'A'  // Preprocessor context

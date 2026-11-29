@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "s2html_event.h"
+#include<ctype.h>
 
 #define SIZE_OF_SYMBOLS (sizeof(symbols))
 #define SIZE_OF_OPERATORS (sizeof(operators))
@@ -67,6 +68,9 @@ pevent_t * pstate_preprocessor_directive_handler(FILE *fd, int ch);
 pevent_t * pstate_sub_preprocessor_main_handler(FILE *fd, int ch);
 
 /********** Utility functions **********/
+
+static int is_symbol(char c);
+static int is_operator(char c);
 
 /* function to check if given word is reserved key word */
 static int is_delimiter(char ch)
@@ -305,20 +309,19 @@ pevent_t * pstate_idle_handler(FILE *fd, int ch)
 
 			break;
 
-		case '0' ... '9' : // detect numeric constant
-			if(event_data_idx) // we have regular exp in buffer first process that
+		case '0' ... '9':
+			if(event_data_idx)
 			{
-				ungetc(ch, fd); // unget char
+				ungetc(ch, fd);
 				set_parser_event(PSTATE_IDLE, PEVENT_REGULAR_EXP);
 				return &pevent_data;
 			}
-			else // numeric constant begin
+			else
 			{
-				state = PSTATE_NUMERIC_CONSTANT;
 				pevent_data.data[event_data_idx++] = ch;
+				state = PSTATE_NUMERIC_CONSTANT;
 			}
-			break;
-
+		break;
 		case 'a' ... 'z' : // could be reserved key word
 			if(event_data_idx) // we have regular exp in buffer first process that
 			{
@@ -328,6 +331,7 @@ pevent_t * pstate_idle_handler(FILE *fd, int ch)
 			}
 			else // reserved key word begin
 			{
+				ungetc(ch, fd); // unget char
 				state = PSTATE_RESERVE_KEYWORD;
 				pevent_data.data[event_data_idx++] = ch;
 			}
@@ -422,34 +426,125 @@ pevent_t * pstate_sub_preprocessor_main_handler(FILE *fd, int ch)
 
 
 
-pevent_t * pstate_header_file_handler(FILE *fd, int ch)
+pevent_t *pstate_header_file_handler(FILE *fd, int ch)
 {
-	/* write a switch case here to store header file name
-	 * return event data at the end of event
-	 * else return NULL
-	 */
-	 
+    switch(ch)
+    {
+        case '>':
+            if(pevent_data.property == STD_HEADER_FILE)
+            {
+                set_parser_event(PSTATE_PREPROCESSOR_DIRECTIVE,
+                                 PEVENT_HEADER_FILE);
+                return &pevent_data;
+            }
+
+            pevent_data.data[event_data_idx++] = ch;
+            break;
+
+        case '"':
+            pevent_data.data[event_data_idx++] = ch;
+
+            if(pevent_data.property == USER_HEADER_FILE)
+            {
+                set_parser_event(PSTATE_PREPROCESSOR_DIRECTIVE,
+                                 PEVENT_HEADER_FILE);
+                return &pevent_data;
+            }
+            break;
+
+        default:
+            pevent_data.data[event_data_idx++] = ch;
+            break;
+    }
+
+    return NULL;
 }
+
 pevent_t * pstate_reserve_keyword_handler(FILE *fd, int ch)
 {
 	/* write a switch case here to store words
 	 * return event data at the end of event
 	 * else return NULL
 	 */
+	 char word[100];
+	 int i=0;
+	 while(!is_delimiter(ch) && ch != EOF)
+	 {
+		 word[i++] = ch;
+		 ch = fgetc(fd);	
+	}
+ word[i] = '\0';
+ 
+	 if(is_reserved_keyword(word) == RES_KEYWORD_DATA)
+	 {
+		 pevent_data.property = RES_KEYWORD_DATA;
+	 }
+	 else if(is_reserved_keyword(word) == RES_KEYWORD_NON_DATA)
+	 {
+		 pevent_data.property = RES_KEYWORD_NON_DATA;
+	 }
+	 else
+	 {
+		 pevent_data.property = 0;
+	 }
+
+	 strcpy(pevent_data.data, word);
+	 event_data_idx = strlen(word);
+
+	 ungetc(ch, fd); // unget char
+
+	 set_parser_event(PSTATE_IDLE, PEVENT_RESERVE_KEYWORD);
+
+	 return &pevent_data; 
+
 }
-pevent_t * pstate_numeric_constant_handler(FILE *fd, int ch)
+pevent_t *pstate_numeric_constant_handler(FILE *fd, int ch)
 {
-	/* write a switch case here to store digits
-	 * return event data at the end of event
-	 * else return NULL
-	 */
+    switch(ch)
+    {
+        case '0' ... '9':
+        case '.':
+            pevent_data.data[event_data_idx++] = ch;
+            break;
+
+        default:
+            ungetc(ch, fd);
+
+            set_parser_event(PSTATE_IDLE,
+                             PEVENT_NUMERIC_CONSTANT);
+
+            return &pevent_data;
+    }
+
+    return NULL;
 }
-pevent_t * pstate_string_handler(FILE *fd, int ch)
+pevent_t *pstate_string_handler(FILE *fd, int ch)
 {
-	/* write a switch case here to store string
-	 * return event data at the end of event
-	 * else return NULL
-	 */
+    while(ch != '\"' && ch != EOF)
+    {
+        pevent_data.data[event_data_idx++] = ch;
+
+        if(ch == '\\')
+        {
+            ch = fgetc(fd);
+
+            if(ch == EOF)
+                break;
+
+            pevent_data.data[event_data_idx++] = ch;
+        }
+
+        ch = fgetc(fd);
+    }
+
+    if(ch == '\"')
+    {
+        pevent_data.data[event_data_idx++] = ch;
+    }
+
+    set_parser_event(PSTATE_IDLE, PEVENT_STRING);
+
+    return &pevent_data;
 }
 
 pevent_t * pstate_single_line_comment_handler(FILE *fd, int ch)
@@ -515,11 +610,42 @@ pevent_t * pstate_multi_line_comment_handler(FILE *fd, int ch)
 
 	return NULL;
 }
-pevent_t * pstate_ascii_char_handler(FILE *fd, int ch)
+pevent_t *pstate_ascii_char_handler(FILE *fd, int ch)
 {
-	/* write a switch case here to store ASCII chars
-	 * return event data at the end of event
-	 * else return NULL
-	 */
+    switch(ch)
+    {
+        case '\\':
+            pevent_data.data[event_data_idx++] = ch;
+
+            ch = fgetc(fd);
+
+            if(ch != EOF)
+                pevent_data.data[event_data_idx++] = ch;
+
+            break;
+
+        case '\'':
+            pevent_data.data[event_data_idx++] = ch;
+
+            if(state == PSTATE_PREPROCESSOR_DIRECTIVE)
+            {
+                state_sub = PSTATE_SUB_PREPROCESSOR_MAIN;
+
+                set_parser_event(PSTATE_PREPROCESSOR_DIRECTIVE,
+                                 PEVENT_ASCII_CHAR);
+            }
+            else
+            {
+                set_parser_event(PSTATE_IDLE, PEVENT_ASCII_CHAR);
+            }
+
+            return &pevent_data;
+
+        default:
+            pevent_data.data[event_data_idx++] = ch;
+            break;
+    }
+
+    return NULL;
 }
 /**** End of file ****/
