@@ -201,6 +201,51 @@ pevent_t *get_parser_event(FILE *fd)
 		}
 	}
 
+	if(event_data_idx != 0) //Before declaring EOF, check if we have any data in buffer, if yes then return that as event
+	{
+    switch(state)
+    {
+        case PSTATE_NUMERIC_CONSTANT:
+            set_parser_event(PSTATE_IDLE,
+                             PEVENT_NUMERIC_CONSTANT);
+            break;
+
+        case PSTATE_SINGLE_LINE_COMMENT:
+            set_parser_event(PSTATE_IDLE,
+                             PEVENT_SINGLE_LINE_COMMENT);
+            break;
+
+        case PSTATE_MULTI_LINE_COMMENT:
+            set_parser_event(PSTATE_IDLE,
+                             PEVENT_MULTI_LINE_COMMENT);
+            break;
+
+        case PSTATE_STRING:
+            set_parser_event(PSTATE_IDLE, PEVENT_STRING);
+            break;
+
+        case PSTATE_ASCII_CHAR:
+            set_parser_event(PSTATE_IDLE, PEVENT_ASCII_CHAR);
+            break;
+
+        case PSTATE_PREPROCESSOR_DIRECTIVE:
+            if(state_sub == PSTATE_SUB_PREPROCESSOR_ASCII_CHAR)
+                set_parser_event(PSTATE_IDLE, PEVENT_ASCII_CHAR);
+            else
+                set_parser_event(PSTATE_IDLE,
+                                 PEVENT_PREPROCESSOR_DIRECTIVE);
+
+            state_sub = PSTATE_SUB_PREPROCESSOR_MAIN;
+            break;
+
+        default:
+            set_parser_event(PSTATE_IDLE, PEVENT_REGULAR_EXP);
+            break;
+    }
+
+    return &pevent_data;
+}
+
 	/* end of file is reached, move back to idle state and set EOF event */
 	set_parser_event(PSTATE_IDLE, PEVENT_EOF);
 
@@ -464,8 +509,7 @@ pevent_t *pstate_header_file_handler(FILE *fd, int ch)
     return NULL;
 }
 
-pevent_t * pstate_reserve_keyword_handler(FILE *fd, int ch)
-{
+
 	/* write a switch case here to store words
 	 * return event data at the end of event
 	 * else return NULL
@@ -502,7 +546,7 @@ pevent_t * pstate_reserve_keyword_handler(FILE *fd, int ch)
     return &pevent_data;
 }
 
-}
+
 
 
 pevent_t *pstate_numeric_constant_handler(FILE *fd, int ch)
