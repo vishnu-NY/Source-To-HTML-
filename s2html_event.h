@@ -36,5 +36,7 @@ typedef struct
 
 pevent_t *get_parser_event(FILE *fp);
 
+void write_html_escaped(FILE *fp, const char *data);
+
 #endif
 /**** End of file ****/

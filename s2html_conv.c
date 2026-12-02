@@ -42,7 +42,11 @@ void source_to_html(FILE* fp, pevent_t *event)
 			fprintf(fp,"<span class=\"comment\">%s</span>",event->data);
 			break;
 		case PEVENT_STRING:
-			fprintf(fp,"<span class=\"string\">%s</span>",event->data);
+			fprintf(fp, "<span class=\"string\">");
+
+			write_html_escaped(fp, event->data);
+
+			fprintf(fp, "</span>");
 			break;
 		case PEVENT_HEADER_FILE:
 			/* write to html */
@@ -77,3 +81,29 @@ void source_to_html(FILE* fp, pevent_t *event)
 	}
 }
 
+void write_html_escaped(FILE *fp, const char *data)
+{
+    while(*data)
+    {
+        switch(*data)
+        {
+            case '<':
+                fputs("&lt;", fp);
+                break;
+
+            case '>':
+                fputs("&gt;", fp);
+                break;
+
+            case '&':
+                fputs("&amp;", fp);
+                break;
+
+            default:
+                fputc(*data, fp);
+                break;
+        }
+
+        data++;
+    }
+}
