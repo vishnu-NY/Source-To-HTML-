@@ -273,11 +273,13 @@ pevent_t * pstate_idle_handler(FILE *fd, int ch)
 					pevent_data.data[event_data_idx++] = ch;
 				}
 			}
-			else // it is regular exp
-			{
-				pevent_data.data[event_data_idx++] = pre_ch;
-				pevent_data.data[event_data_idx++] = ch;
-			}
+			else
+					{
+						pevent_data.data[event_data_idx++] = pre_ch;
+
+						if(ch != EOF)
+							ungetc(ch, fd);
+					}
 			break;
 		case '#' : //preprocessor directive
 			 if(event_data_idx)
@@ -468,32 +470,37 @@ pevent_t * pstate_reserve_keyword_handler(FILE *fd, int ch)
 	 * return event data at the end of event
 	 * else return NULL
 	 */
-	 char word[100];
-	 int i=0;
-	 while(!is_delimiter(ch) && ch != EOF)
-	 {
-		 word[i++] = ch;
-		 ch = fgetc(fd);	
-	}
- word[i] = '\0';
- pevent_data.property = is_reserved_keyword(word);
-
-strcpy(pevent_data.data, word);
-event_data_idx = strlen(word);
-
-if(ch != EOF)
-    ungetc(ch, fd);
-
-if(pevent_data.property != 0)
+	pevent_t *pstate_reserve_keyword_handler(FILE *fd, int ch)
 {
-    set_parser_event(PSTATE_IDLE, PEVENT_RESERVE_KEYWORD);
-}
-else
-{
-    set_parser_event(PSTATE_IDLE, PEVENT_REGULAR_EXP);
-}
+    while(ch != EOF &&
+          (isalnum((unsigned char)ch) || ch == '_'))
+    {
+        if(event_data_idx >= PEVENT_DATA_SIZE - 1)
+        {
+            ungetc(ch, fd);
+            set_parser_event(PSTATE_IDLE, PEVENT_REGULAR_EXP);
+            return &pevent_data;
+        }
 
-return &pevent_data;
+        pevent_data.data[event_data_idx++] = ch;
+        ch = fgetc(fd);
+    }
+
+    if(ch != EOF)
+        ungetc(ch, fd);
+
+    pevent_data.data[event_data_idx] = '\0';
+
+    pevent_data.property =
+        is_reserved_keyword(pevent_data.data);
+
+    if(pevent_data.property != 0)
+        set_parser_event(PSTATE_IDLE, PEVENT_RESERVE_KEYWORD);
+    else
+        set_parser_event(PSTATE_IDLE, PEVENT_REGULAR_EXP);
+
+    return &pevent_data;
+}
 
 }
 
@@ -567,48 +574,36 @@ pevent_t * pstate_single_line_comment_handler(FILE *fd, int ch)
 
 	return NULL;
 }
-pevent_t * pstate_multi_line_comment_handler(FILE *fd, int ch)
+pevent_t *pstate_multi_line_comment_handler(FILE *fd, int ch)
 {
-	int pre_ch;
-	switch(ch)
-	{
-		case '*' : /* comment might end here */
-			pre_ch = ch;
-			pevent_data.data[event_data_idx++] = ch;
-			if((ch = fgetc(fd)) == '/')
-			{
-#ifdef DEBUG	
-				printf("\nMulti line comment End : */\n");
-#endif
-				pre_ch = ch;
-				pevent_data.data[event_data_idx++] = ch;
-				set_parser_event(PSTATE_IDLE, PEVENT_MULTI_LINE_COMMENT);
-				return &pevent_data;
-			}
-			else // multi line comment string still continued
-			{
-				pevent_data.data[event_data_idx++] = ch;
-			}
-			break;
-		case '/' :
-			/* go back by two steps and read previous char */
-			fseek(fd, -2L, SEEK_CUR); // move two steps back
-			pre_ch = fgetc(fd); // read a char
-			fgetc(fd); // to come back to current offset
+    switch(ch)
+    {
+        case '*':
+            pevent_data.data[event_data_idx++] = ch;
 
-			pevent_data.data[event_data_idx++] = ch;
-			if(pre_ch == '*')
-			{
-				set_parser_event(PSTATE_IDLE, PEVENT_MULTI_LINE_COMMENT);
-				return &pevent_data;
-			}
-			break;
-		default :  // collect multi-line comment chars
-			pevent_data.data[event_data_idx++] = ch;
-			break;
-	}
+            ch = fgetc(fd);
 
-	return NULL;
+            if(ch == '/')
+            {
+                pevent_data.data[event_data_idx++] = ch;
+
+                set_parser_event(PSTATE_IDLE,
+                                 PEVENT_MULTI_LINE_COMMENT);
+
+                return &pevent_data;
+            }
+
+            if(ch != EOF)
+                ungetc(ch, fd);
+
+            break;
+
+        default:
+            pevent_data.data[event_data_idx++] = ch;
+            break;
+    }
+
+    return NULL;
 }
 pevent_t *pstate_ascii_char_handler(FILE *fd, int ch)
 {
