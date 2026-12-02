@@ -323,6 +323,8 @@ pevent_t * pstate_idle_handler(FILE *fd, int ch)
 			}
 		break;
 		case 'a' ... 'z' : // could be reserved key word
+		case 'A' ... 'Z' :
+		case '_' :
 			if(event_data_idx) // we have regular exp in buffer first process that
 			{
 				ungetc(ch, fd); // unget char
@@ -333,7 +335,7 @@ pevent_t * pstate_idle_handler(FILE *fd, int ch)
 			{
 				ungetc(ch, fd); // unget char
 				state = PSTATE_RESERVE_KEYWORD;
-				pevent_data.data[event_data_idx++] = ch;
+
 			}
 
 			break;
@@ -474,30 +476,28 @@ pevent_t * pstate_reserve_keyword_handler(FILE *fd, int ch)
 		 ch = fgetc(fd);	
 	}
  word[i] = '\0';
- 
-	 if(is_reserved_keyword(word) == RES_KEYWORD_DATA)
-	 {
-		 pevent_data.property = RES_KEYWORD_DATA;
-	 }
-	 else if(is_reserved_keyword(word) == RES_KEYWORD_NON_DATA)
-	 {
-		 pevent_data.property = RES_KEYWORD_NON_DATA;
-	 }
-	 else
-	 {
-		 pevent_data.property = 0;
-	 }
+ pevent_data.property = is_reserved_keyword(word);
 
-	 strcpy(pevent_data.data, word);
-	 event_data_idx = strlen(word);
+strcpy(pevent_data.data, word);
+event_data_idx = strlen(word);
 
-	 ungetc(ch, fd); // unget char
+if(ch != EOF)
+    ungetc(ch, fd);
 
-	 set_parser_event(PSTATE_IDLE, PEVENT_RESERVE_KEYWORD);
+if(pevent_data.property != 0)
+{
+    set_parser_event(PSTATE_IDLE, PEVENT_RESERVE_KEYWORD);
+}
+else
+{
+    set_parser_event(PSTATE_IDLE, PEVENT_REGULAR_EXP);
+}
 
-	 return &pevent_data; 
+return &pevent_data;
 
 }
+
+
 pevent_t *pstate_numeric_constant_handler(FILE *fd, int ch)
 {
     switch(ch)
